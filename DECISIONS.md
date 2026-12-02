@@ -116,6 +116,24 @@ Where the spec was ambiguous, the simplest option that keeps data safe was chose
 - **Existing installs upgrade once** (`Settings.seedVersion`). Built-in items still at the old defaults move to the Canadian values; items the owner edited are left alone and named in a toast; custom items are never touched. Added items get a fixed id (`<vehicleId>:<key>`) so two synced devices upgrading separately produce the same row. The "Review your schedule" prompt returns after the upgrade.
 - **Changing units now converts the data:** odometer readings, service odometers, starting points, purchase odometer, intervals (to a tidy 500) and the due-soon distance (to 100). It used to relabel only, which would have left an install set up in miles showing wrong numbers in km. The vehicle sheet asks before converting.
 
+## Full Mazda Canada table (seed version 3)
+
+Checked against the "Canada residents" scheduled-maintenance table in the owner's manual (photo supplied by the owner).
+
+- **Coolant corrected** to the manual's figure: first at 192,000 km or 10 years, then every 96,000 km or 5 years (was 200,000/100,000).
+- **Engine air filter** gains the manual's 3-year limit (56,000 km or 3 years).
+- **Tire rotation** is distance only (every 8,000 km), as printed. The 6-month check moves to "Tire pressure and wear" (was "Tire replacement", distance only), which the table inspects every 8,000 km or 6 months.
+- **Brakes** renamed "Disc brakes": the table inspects discs every 24,000 km or 1 year; brake lines are on the 24-month chassis inspection.
+- **New items**, grouped where the table shares an interval:
+  - "Lights, locks and hinges": every 8,000 km or 6 months.
+  - "Chassis and lines inspection": every 32,000 km or 24 months (fuel lines, brake lines, steering, suspension and wheel bearings, driveshaft boots, tighten chassis bolts).
+  - "Emission hoses and tubes": every 64,000 km or 48 months (the table shows one inspection at 48 months).
+  - "Exhaust system and heat shields": every 72,000 km or 5 years.
+  - "Flat tire repair kit": yearly.
+- **Brake fluid** replacement is not in the Canadian table (only the level check). It stays as an extra at 24 months with a note saying so, like battery and wipers.
+- **Miles:** coolant and exhaust use Mazda's printed miles (60,000/120,000 and 45,000) since rounding the km figure to 500 mi would miss them.
+- **Upgrade:** built-in items still at version 1 or version 2 defaults move to the new values; edited items are kept and named; items already on the current values (another device upgraded first) are skipped.
+
 ## UI improvements after the redesign
 
 - **Item sheet:** one segmented bar per limit ("6,200 of 8,000 km", "2 of 6 months"), so it is clear which limit makes the item due; Mark done and Edit share the row at full width.

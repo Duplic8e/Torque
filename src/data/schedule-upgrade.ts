@@ -1,12 +1,15 @@
-import { CX5_TURBO_SEED, ruleFields } from './seed-cx5-turbo';
+import { CX5_TURBO_SEED, ruleFields, toVehicleUnits } from './seed-cx5-turbo';
 import type { ServiceItem, Vehicle } from './types';
 
-/** 1 = the original US-style defaults, 2 = Mazda Canada Schedule 2. */
-export const CURRENT_SEED_VERSION = 2;
+/**
+ * 1 = the original US-style defaults, 2 = first Mazda Canada values,
+ * 3 = the full Mazda Canada table from the owner's manual (coolant 192,000/96,000 km, added inspections).
+ */
+export const CURRENT_SEED_VERSION = 3;
 
-type IntervalFields = Pick<ServiceItem, 'intervalMiles' | 'intervalMonths' | 'severeMiles' | 'severeMonths' | 'firstDueMiles'>;
+type IntervalFields = Pick<ServiceItem, 'intervalMiles' | 'intervalMonths' | 'severeMiles' | 'severeMonths' | 'firstDueMiles' | 'firstDueMonths'>;
 
-/** The version 1 defaults exactly as they were stored, so untouched items can be recognised. */
+/** The version 1 defaults exactly as they were stored (US values, whatever the vehicle's units). */
 const LEGACY_V1: Record<string, IntervalFields> = {
   oil: { intervalMiles: 7500, intervalMonths: 12, severeMiles: 5000, severeMonths: 6 },
   rotation: { intervalMiles: 7500, intervalMonths: 12, severeMiles: 5000, severeMonths: 6 },
@@ -22,11 +25,41 @@ const LEGACY_V1: Record<string, IntervalFields> = {
   tire_check: { intervalMiles: 7500, severeMiles: 7500 },
 };
 
-const FIELDS: (keyof IntervalFields)[] = ['intervalMiles', 'intervalMonths', 'severeMiles', 'severeMonths', 'firstDueMiles'];
+/** The version 2 defaults in km, as seeded; converted to the vehicle's units the same way the seed was. */
+const LEGACY_V2_KM: Record<string, { km?: number; months?: number; firstKm?: number; firstMonths?: number }> = {
+  oil: { km: 8000, months: 6 },
+  rotation: { km: 8000, months: 6 },
+  fluid_levels: { km: 8000, months: 6 },
+  cabin_filter: { km: 32000, months: 24 },
+  engine_air_filter: { km: 56000 },
+  spark_plugs: { km: 64000 },
+  brake_fluid: { months: 24 },
+  coolant: { km: 100000, months: 60, firstKm: 200000, firstMonths: 120 },
+  brakes: { km: 24000, months: 12 },
+  drive_belts: { km: 48000, months: 36 },
+  battery: { months: 12 },
+  wipers: { months: 12 },
+  tire_check: { km: 8000 },
+};
 
-function untouched(item: ServiceItem): boolean {
-  const legacy = LEGACY_V1[item.key];
-  return !!legacy && FIELDS.every((f) => item[f] === legacy[f]);
+function legacyV2(key: string, units: Vehicle['units']): IntervalFields | undefined {
+  const r = LEGACY_V2_KM[key];
+  if (!r) return undefined;
+  return {
+    intervalMiles: toVehicleUnits(r.km, units),
+    intervalMonths: r.months,
+    firstDueMiles: toVehicleUnits(r.firstKm, units),
+    firstDueMonths: r.firstMonths,
+  };
+}
+
+const FIELDS: (keyof IntervalFields)[] = ['intervalMiles', 'intervalMonths', 'severeMiles', 'severeMonths', 'firstDueMiles', 'firstDueMonths'];
+
+const matches = (item: ServiceItem, defaults: IntervalFields | undefined) => !!defaults && FIELDS.every((f) => item[f] === defaults[f]);
+
+/** Still at an earlier built-in default, so the owner never changed it. */
+function untouched(item: ServiceItem, units: Vehicle['units']): boolean {
+  return matches(item, LEGACY_V1[item.key]) || matches(item, legacyV2(item.key, units));
 }
 
 /** A stable id for a built-in item added by an upgrade, so two devices upgrading separately agree. */
@@ -40,7 +73,7 @@ export interface SchedulePlan {
 }
 
 /**
- * Moves a vehicle's built-in items from the version 1 defaults to Mazda Canada's schedule, in the
+ * Moves a vehicle's built-in items from an earlier seed to Mazda Canada's current schedule, in the
  * vehicle's units. Items the owner edited are left alone and reported; custom items are never touched.
  */
 export function planScheduleUpgrade(items: readonly ServiceItem[], vehicle: Pick<Vehicle, 'id' | 'units'>): SchedulePlan {
@@ -62,9 +95,11 @@ export function planScheduleUpgrade(items: readonly ServiceItem[], vehicle: Pick
         isCustom: false,
         sortOrder: index,
       });
-    } else if (untouched(existing)) {
+    } else if (matches(existing, fields) && existing.name === rule.name && existing.notes === fields.notes) {
+      // Already on the current values (another synced device upgraded first); nothing to do.
+    } else if (untouched(existing, vehicle.units)) {
       plan.updates.push({ id: existing.id, patch: { ...fields, name: rule.name, sortOrder: index } });
-    } else if (LEGACY_V1[rule.key]) {
+    } else {
       plan.kept.push(existing.name);
     }
   });

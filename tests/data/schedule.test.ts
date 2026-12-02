@@ -10,19 +10,26 @@ import { input, reading } from '../helpers';
 
 const byKey = (list: ServiceItem[], key: string) => list.find((i) => i.key === key)!;
 
-describe('Mazda Canada Schedule 2 seed', () => {
+describe('Mazda Canada schedule seed', () => {
   const km = seedItems('v', 'now', 'km');
 
   it('uses the Canadian intervals in km', () => {
     expect(byKey(km, 'oil')).toMatchObject({ intervalMiles: 8000, intervalMonths: 6 });
-    expect(byKey(km, 'rotation')).toMatchObject({ intervalMiles: 8000, intervalMonths: 6 });
+    expect(byKey(km, 'rotation').intervalMiles).toBe(8000);
+    expect(byKey(km, 'rotation').intervalMonths).toBeUndefined(); // Mazda gives rotation a distance only
+    expect(byKey(km, 'tire_check')).toMatchObject({ kind: 'inspect', intervalMiles: 8000, intervalMonths: 6 });
+    expect(byKey(km, 'lights_locks')).toMatchObject({ kind: 'inspect', intervalMiles: 8000, intervalMonths: 6 });
     expect(byKey(km, 'fluid_levels')).toMatchObject({ kind: 'inspect', intervalMiles: 8000, intervalMonths: 6 });
     expect(byKey(km, 'brakes')).toMatchObject({ kind: 'inspect', intervalMiles: 24000, intervalMonths: 12 });
     expect(byKey(km, 'cabin_filter')).toMatchObject({ intervalMiles: 32000, intervalMonths: 24 });
     expect(byKey(km, 'drive_belts')).toMatchObject({ intervalMiles: 48000, intervalMonths: 36 });
-    expect(byKey(km, 'engine_air_filter').intervalMiles).toBe(56000);
+    expect(byKey(km, 'chassis')).toMatchObject({ kind: 'inspect', intervalMiles: 32000, intervalMonths: 24 });
+    expect(byKey(km, 'engine_air_filter')).toMatchObject({ intervalMiles: 56000, intervalMonths: 36 });
     expect(byKey(km, 'spark_plugs').intervalMiles).toBe(64000);
-    expect(byKey(km, 'coolant')).toMatchObject({ intervalMiles: 100000, intervalMonths: 60, firstDueMiles: 200000, firstDueMonths: 120 });
+    expect(byKey(km, 'emission_hoses')).toMatchObject({ intervalMiles: 64000, intervalMonths: 48 });
+    expect(byKey(km, 'exhaust')).toMatchObject({ intervalMiles: 72000, intervalMonths: 60 });
+    expect(byKey(km, 'coolant')).toMatchObject({ intervalMiles: 96000, intervalMonths: 60, firstDueMiles: 192000, firstDueMonths: 120 });
+    expect(byKey(km, 'repair_kit')).toMatchObject({ kind: 'inspect', intervalMonths: 12 });
   });
 
   it('has no separate severe values, because Schedule 2 already assumes harsh conditions', () => {
@@ -38,20 +45,23 @@ describe('Mazda Canada Schedule 2 seed', () => {
     expect(byKey(mi, 'spark_plugs').intervalMiles).toBe(40000);
     expect(byKey(mi, 'engine_air_filter').intervalMiles).toBe(35000);
     expect(byKey(mi, 'oil').intervalMonths).toBe(6); // months never change
+    // Mazda's printed miles where rounding the km figure would miss them
+    expect(byKey(mi, 'coolant')).toMatchObject({ intervalMiles: 60000, firstDueMiles: 120000 });
+    expect(byKey(mi, 'exhaust').intervalMiles).toBe(45000);
     expect(toVehicleUnits(undefined, 'mi')).toBeUndefined();
   });
 });
 
 describe('coolant on a new car', () => {
-  it('first change is due at 200,000 km or 10 years, then every 100,000 km or 5 years', () => {
+  it('first change is due at 192,000 km or 10 years, then every 96,000 km or 5 years', () => {
     const items = seedItems('vehicle-1', 'now', 'km').map((i) => ({ ...i, vehicleId: 'vehicle-1', baseline: { date: '2023-10-01', odometer: 20, source: 'purchase' as const } }));
     const fresh = computeDue(input({ today: '2026-10-26', items, readings: [reading('2026-10-26', 45_000)] })).items.find((i) => i.key === 'coolant')!;
-    expect(fresh.dueMiles).toBe(200_000);
+    expect(fresh.dueMiles).toBe(192_000);
     expect(fresh.dueDate).toBe('2033-10-01');
 
     const afterService = items.map((i) => (i.key === 'coolant' ? { ...i, baseline: { date: '2033-09-01', odometer: 150_000, source: 'entered' as const } } : i));
     const later = computeDue(input({ today: '2033-09-02', items: afterService, readings: [reading('2033-09-02', 150_010)] })).items.find((i) => i.key === 'coolant')!;
-    expect(later.dueMiles).toBe(250_000);
+    expect(later.dueMiles).toBe(246_000);
     expect(later.dueDate).toBe('2038-09-01');
   });
 });
@@ -79,6 +89,7 @@ describe('planScheduleUpgrade', () => {
     expect(oil).toMatchObject({ intervalMiles: 8000, intervalMonths: 6, severeMiles: undefined, severeMonths: undefined });
     expect(plan.updates.some((u) => u.id === 'old-rotation')).toBe(false);
     expect(plan.kept).toEqual(['Tire rotation']);
+    expect(plan.additions.map((a) => a.key)).toContain('chassis');
     expect(plan.updates.some((u) => u.id === 'c')).toBe(false);
     const added = plan.additions.find((a) => a.key === 'fluid_levels')!;
     expect(added.id).toBe(upgradeItemId('v1', 'fluid_levels')); // same id on every device
@@ -87,6 +98,43 @@ describe('planScheduleUpgrade', () => {
   it('converts to miles for a vehicle set to miles', () => {
     const plan = planScheduleUpgrade(legacyItems('v1'), { id: 'v1', units: 'mi' });
     expect(plan.updates.find((u) => u.id === 'old-oil')!.patch.intervalMiles).toBe(5000);
+  });
+});
+
+/** Items exactly as the version 2 seed stored them for a km vehicle. */
+function v2Items(vehicleId: string): ServiceItem[] {
+  const rows: [string, string, ServiceItem['category'], ServiceItem['kind'], Partial<ServiceItem>][] = [
+    ['oil', 'Engine oil and filter', 'Oil', 'replace', { intervalMiles: 8000, intervalMonths: 6 }],
+    ['rotation', 'Tire rotation', 'Tires', 'replace', { intervalMiles: 8000, intervalMonths: 6 }],
+    ['engine_air_filter', 'Engine air filter', 'Filters', 'replace', { intervalMiles: 56000 }],
+    ['coolant', 'Engine coolant', 'Fluids', 'replace', { intervalMiles: 100000, intervalMonths: 60, firstDueMiles: 200000, firstDueMonths: 120 }],
+    ['brakes', 'Brakes (pads, rotors, lines)', 'Brakes', 'inspect', { intervalMiles: 24000, intervalMonths: 12 }],
+    ['tire_check', 'Tire replacement', 'Tires', 'inspect', { intervalMiles: 8000 }],
+  ];
+  return rows.map(([key, name, category, kind, fields], i) => ({ id: `v2-${key}`, vehicleId, key, name, category, kind, ...fields, enabled: true, isCustom: false, sortOrder: i, updatedAt: '2026-10-01T00:00:00Z' }));
+}
+
+describe('planScheduleUpgrade from version 2', () => {
+  it('moves untouched version 2 items to the full Mazda Canada table', () => {
+    const plan = planScheduleUpgrade(v2Items('v1'), { id: 'v1', units: 'km' });
+    const patch = (key: string) => plan.updates.find((u) => u.id === `v2-${key}`)!.patch;
+    expect(patch('coolant')).toMatchObject({ intervalMiles: 96000, intervalMonths: 60, firstDueMiles: 192000, firstDueMonths: 120 });
+    expect(patch('engine_air_filter')).toMatchObject({ intervalMiles: 56000, intervalMonths: 36 });
+    expect(patch('rotation')).toMatchObject({ intervalMiles: 8000, intervalMonths: undefined });
+    expect(patch('tire_check')).toMatchObject({ name: 'Tire pressure and wear', intervalMonths: 6 });
+    expect(patch('brakes').name).toBe('Disc brakes');
+    expect(plan.kept).toEqual([]);
+    expect(plan.additions.map((a) => a.key)).toEqual(expect.arrayContaining(['lights_locks', 'chassis', 'emission_hoses', 'exhaust', 'repair_kit']));
+  });
+
+  it('leaves edited items alone and skips items already on the current values', () => {
+    const items = v2Items('v1');
+    items[3] = { ...items[3]!, intervalMiles: 90000 }; // owner edited coolant
+    const current = planScheduleUpgrade(items, { id: 'v1', units: 'km' });
+    expect(current.kept).toEqual(['Engine coolant']);
+
+    const done = planScheduleUpgrade(seedItems('v1', 'now', 'km'), { id: 'v1', units: 'km' });
+    expect(done).toEqual({ updates: [], additions: [], kept: [] });
   });
 });
 
